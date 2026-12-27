@@ -8,6 +8,7 @@ Run:  python compose.py
 
 import os
 import sys
+import stat
 from pathlib import Path
 from typing import List
 
@@ -28,6 +29,16 @@ PADDING = 12                       # px margin for the logo
 COLLAGE_BG = (255, 255, 255)       # white background
 # ──────────────────────────────────────────────
 
+def _resize_owned_frame(image: Image.Image, height: int) -> Image.Image:
+    """Keep an aligned frame, or resize and release the old pixel buffer."""
+    if image.height == height:
+        return image
+    width = max(1, image.width * height // image.height)
+    try:
+        return image.resize((width, height), Image.LANCZOS)
+    finally:
+        image.close()
+
 def load_and_normalise(images: List[Path]) -> List[Image.Image]:
     """Open each image, down‑scaling so every frame has the same height."""
     opened: List[Image.Image] = []
@@ -37,17 +48,10 @@ def load_and_normalise(images: List[Path]) -> List[Image.Image]:
                 raise ValueError(f"'{p}' exceeds the {MAX_IMAGE_PIXELS:,}-pixel limit.")
             with ImageOps.exif_transpose(source) as oriented:
                 img = oriented.convert("RGB")
-        if img.height > TARGET_HEIGHT:
-            # keep aspect ratio
-            w = int(img.width * TARGET_HEIGHT / img.height)
-            img = img.resize((w, TARGET_HEIGHT), Image.LANCZOS)
-        opened.append(img)
+        opened.append(_resize_owned_frame(img, min(img.height, TARGET_HEIGHT)))
     # now force *exact* same height (min of all) so they line up perfectly
     min_h = min(i.height for i in opened)
-    if any(i.height != min_h for i in opened):
-        opened = [i.resize((int(i.width * min_h / i.height), min_h),
-                           Image.LANCZOS) for i in opened]
-    return opened
+    return [_resize_owned_frame(img, min_h) for img in opened]
 
 def stitch_row(frames: List[Image.Image]) -> Image.Image:
     """Return a single‑row collage containing all frames."""
@@ -66,22 +70,42 @@ def add_logo(base: Image.Image, logo_file: Path) -> Image.Image:
     """Stamp the logo at bottom‑left with padding."""
     if not logo_file.exists():
         return base
-    logo = Image.open(logo_file).convert("RGBA")
-
-    # scale logo if it’s too wide
-    max_w = int(base.width * LOGO_MAX_W_PCT)
-    if logo.width > max_w:
-        new_h = int(logo.height * max_w / logo.width)
-        logo = logo.resize((max_w, new_h), Image.LANCZOS)
-
-    pos = (PADDING, base.height - logo.height - PADDING)
-    base.paste(logo, pos, logo)  # use itself as alpha mask
+    # Inspect dimensions before converting (which decodes the whole file).
+    with Image.open(logo_file) as source:
+        if source.width * source.height > MAX_IMAGE_PIXELS:
+            raise ValueError(f"'{logo_file}' exceeds the {MAX_IMAGE_PIXELS:,}-pixel limit.")
+        with source.convert("RGBA") as logo:
+            padding = min(PADDING, (base.width - 1) // 2, (base.height - 1) // 2)
+            max_w = min(base.width - 2 * padding,
+                        max(1, int(base.width * LOGO_MAX_W_PCT)))
+            max_h = base.height - 2 * padding
+            width, height = logo.size
+            if width > max_w or height > max_h:
+                if max_w * height <= max_h * width:
+                    size = (max_w, max(1, height * max_w // width))
+                else:
+                    size = (max(1, width * max_h // height), max_h)
+                with logo.resize(size, Image.LANCZOS) as scaled:
+                    base.paste(scaled, (padding, base.height - scaled.height - padding), scaled)
+            else:
+                base.paste(logo, (padding, base.height - height - padding), logo)
     return base
 
 def save(img: Image.Image, name: str):
     OUTPUT_DIR.mkdir(exist_ok=True)
     out = OUTPUT_DIR / f"{name}.jpg"
-    img.save(out, quality=92, subsampling=0, optimize=True)
+    target = Path(os.path.realpath(out))  # keep a symlinked collage a symlink
+    if target.exists() and not os.access(target, os.W_OK):
+        raise PermissionError(f"'{out}' is read-only.")
+    # Stage beside the target: a partial JPEG never replaces a good one.
+    staged = target.with_name(f".{target.stem}-{os.getpid()}.tmp")
+    try:
+        img.save(staged, format="JPEG", quality=92, subsampling=0, optimize=True)
+        if target.exists():
+            staged.chmod(stat.S_IMODE(target.stat().st_mode))
+        os.replace(staged, target)
+    finally:
+        staged.unlink(missing_ok=True)
     print(f"✅  wrote {out}")
 
 def main():
