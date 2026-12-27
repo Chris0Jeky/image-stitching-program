@@ -69,16 +69,25 @@ def add_logo(base: Image.Image, logo_file: Path) -> Image.Image:
     """Stamp the logo at bottom‑left with padding."""
     if not logo_file.exists():
         return base
-    logo = Image.open(logo_file).convert("RGBA")
-
-    # scale logo if it’s too wide
-    max_w = int(base.width * LOGO_MAX_W_PCT)
-    if logo.width > max_w:
-        new_h = int(logo.height * max_w / logo.width)
-        logo = logo.resize((max_w, new_h), Image.LANCZOS)
-
-    pos = (PADDING, base.height - logo.height - PADDING)
-    base.paste(logo, pos, logo)  # use itself as alpha mask
+    # Inspect dimensions before converting (which decodes the whole file).
+    with Image.open(logo_file) as source:
+        if source.width * source.height > MAX_IMAGE_PIXELS:
+            raise ValueError(f"'{logo_file}' exceeds the {MAX_IMAGE_PIXELS:,}-pixel limit.")
+        with source.convert("RGBA") as logo:
+            padding = min(PADDING, (base.width - 1) // 2, (base.height - 1) // 2)
+            max_w = min(base.width - 2 * padding,
+                        max(1, int(base.width * LOGO_MAX_W_PCT)))
+            max_h = base.height - 2 * padding
+            width, height = logo.size
+            if width > max_w or height > max_h:
+                if max_w * height <= max_h * width:
+                    size = (max_w, max(1, height * max_w // width))
+                else:
+                    size = (max(1, width * max_h // height), max_h)
+                with logo.resize(size, Image.LANCZOS) as scaled:
+                    base.paste(scaled, (padding, base.height - scaled.height - padding), scaled)
+            else:
+                base.paste(logo, (padding, base.height - height - padding), logo)
     return base
 
 def save(img: Image.Image, name: str):
