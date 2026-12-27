@@ -28,6 +28,16 @@ PADDING = 12                       # px margin for the logo
 COLLAGE_BG = (255, 255, 255)       # white background
 # ──────────────────────────────────────────────
 
+def _resize_owned_frame(image: Image.Image, height: int) -> Image.Image:
+    """Keep an aligned frame, or resize and release the old pixel buffer."""
+    if image.height == height:
+        return image
+    width = max(1, image.width * height // image.height)
+    try:
+        return image.resize((width, height), Image.LANCZOS)
+    finally:
+        image.close()
+
 def load_and_normalise(images: List[Path]) -> List[Image.Image]:
     """Open each image, down‑scaling so every frame has the same height."""
     opened: List[Image.Image] = []
@@ -37,17 +47,10 @@ def load_and_normalise(images: List[Path]) -> List[Image.Image]:
                 raise ValueError(f"'{p}' exceeds the {MAX_IMAGE_PIXELS:,}-pixel limit.")
             with ImageOps.exif_transpose(source) as oriented:
                 img = oriented.convert("RGB")
-        if img.height > TARGET_HEIGHT:
-            # keep aspect ratio
-            w = int(img.width * TARGET_HEIGHT / img.height)
-            img = img.resize((w, TARGET_HEIGHT), Image.LANCZOS)
-        opened.append(img)
+        opened.append(_resize_owned_frame(img, min(img.height, TARGET_HEIGHT)))
     # now force *exact* same height (min of all) so they line up perfectly
     min_h = min(i.height for i in opened)
-    if any(i.height != min_h for i in opened):
-        opened = [i.resize((int(i.width * min_h / i.height), min_h),
-                           Image.LANCZOS) for i in opened]
-    return opened
+    return [_resize_owned_frame(img, min_h) for img in opened]
 
 def stitch_row(frames: List[Image.Image]) -> Image.Image:
     """Return a single‑row collage containing all frames."""

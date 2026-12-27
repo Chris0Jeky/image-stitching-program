@@ -8,6 +8,9 @@ before decoding or canvas allocation, respectively.
 
 Camera EXIF orientation is applied before scaling and aligning photo heights.
 
+Frame widths stay at least one pixel after both height adjustments. Frames
+already at the common height are not resampled.
+
 ## License
 
 `compose.py` and the owner-authored documentation are licensed under GNU GPL
