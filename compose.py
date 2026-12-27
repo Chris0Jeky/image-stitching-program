@@ -8,6 +8,8 @@ Run:  python compose.py
 
 import os
 import sys
+import stat
+import tempfile
 from pathlib import Path
 from typing import List
 
@@ -81,7 +83,17 @@ def add_logo(base: Image.Image, logo_file: Path) -> Image.Image:
 def save(img: Image.Image, name: str):
     OUTPUT_DIR.mkdir(exist_ok=True)
     out = OUTPUT_DIR / f"{name}.jpg"
-    img.save(out, quality=92, subsampling=0, optimize=True)
+    # Stage on the same filesystem: a partial JPEG never replaces a good one.
+    with tempfile.TemporaryDirectory(prefix=".compose-", dir=OUTPUT_DIR) as staging:
+        staged = Path(staging) / "collage.jpg"
+        img.save(staged, quality=92, subsampling=0, optimize=True)
+        try:
+            previous_mode = stat.S_IMODE(out.stat().st_mode)
+        except FileNotFoundError:
+            pass
+        else:
+            staged.chmod(previous_mode)
+        os.replace(staged, out)
     print(f"✅  wrote {out}")
 
 def main():

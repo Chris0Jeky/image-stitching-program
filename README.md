@@ -8,6 +8,10 @@ before decoding or canvas allocation, respectively.
 
 Camera EXIF orientation is applied before scaling and aligning photo heights.
 
+Each JPEG is staged in the output directory's filesystem and replaced
+only after encoding succeeds. If a write fails, that collage's previous
+file is left intact; the set of collages is not a single transaction.
+
 ## License
 
 `compose.py` and the owner-authored documentation are licensed under GNU GPL
