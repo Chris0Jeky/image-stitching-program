@@ -48,3 +48,31 @@ class OutputRecoveryTests(unittest.TestCase):
             if os.name == "posix":
                 self.assertEqual(target.stat().st_mode & 0o777, 0o640)
             message.assert_called_once()
+
+    def test_symlinked_output_updates_its_target(self):
+        with tempfile.TemporaryDirectory() as td, Image.new("RGB", (12, 7), "blue") as image:
+            root = Path(td)
+            real, out = root / "real", root / "out"
+            real.mkdir()
+            out.mkdir()
+            (real / "kept.jpg").write_bytes(b"old")
+            try:
+                (out / "collage_2.jpg").symlink_to(real / "kept.jpg")
+            except OSError:
+                self.skipTest("this account cannot create symlinks")
+            with patch.object(compose, "OUTPUT_DIR", out), patch("builtins.print"):
+                compose.save(image, "collage_2")
+            self.assertTrue((out / "collage_2.jpg").is_symlink())
+            with Image.open(real / "kept.jpg") as saved:
+                self.assertEqual(saved.size, (12, 7))
+            self.assertEqual([p.name for p in real.iterdir()], ["kept.jpg"])
+
+    def test_read_only_output_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as td, Image.new("RGB", (12, 7), "blue") as image:
+            target = Path(td) / "collage_2.jpg"
+            target.write_bytes(b"keep")
+            with patch.object(compose, "OUTPUT_DIR", Path(td)), \
+                    patch.object(compose.os, "access", return_value=False), \
+                    self.assertRaisesRegex(PermissionError, "read-only"):
+                compose.save(image, "collage_2")
+            self.assertEqual(target.read_bytes(), b"keep")

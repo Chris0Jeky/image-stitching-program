@@ -9,7 +9,6 @@ Run:  python compose.py
 import os
 import sys
 import stat
-import tempfile
 from pathlib import Path
 from typing import List
 
@@ -95,17 +94,18 @@ def add_logo(base: Image.Image, logo_file: Path) -> Image.Image:
 def save(img: Image.Image, name: str):
     OUTPUT_DIR.mkdir(exist_ok=True)
     out = OUTPUT_DIR / f"{name}.jpg"
-    # Stage on the same filesystem: a partial JPEG never replaces a good one.
-    with tempfile.TemporaryDirectory(prefix=".compose-", dir=OUTPUT_DIR) as staging:
-        staged = Path(staging) / "collage.jpg"
-        img.save(staged, quality=92, subsampling=0, optimize=True)
-        try:
-            previous_mode = stat.S_IMODE(out.stat().st_mode)
-        except FileNotFoundError:
-            pass
-        else:
-            staged.chmod(previous_mode)
-        os.replace(staged, out)
+    target = Path(os.path.realpath(out))  # keep a symlinked collage a symlink
+    if target.exists() and not os.access(target, os.W_OK):
+        raise PermissionError(f"'{out}' is read-only.")
+    # Stage beside the target: a partial JPEG never replaces a good one.
+    staged = target.with_name(f".{target.stem}-{os.getpid()}.tmp")
+    try:
+        img.save(staged, format="JPEG", quality=92, subsampling=0, optimize=True)
+        if target.exists():
+            staged.chmod(stat.S_IMODE(target.stat().st_mode))
+        os.replace(staged, target)
+    finally:
+        staged.unlink(missing_ok=True)
     print(f"✅  wrote {out}")
 
 def main():
