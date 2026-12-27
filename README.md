@@ -15,6 +15,10 @@ The optional `logo.png` is subject to the same source pixel limit as a
 photo. It is fitted inside the collage without clipping, even for very tall
 marks or small canvases.
 
+Each JPEG is staged in the output directory's filesystem and replaced
+only after encoding succeeds. If a write fails, that collage's previous
+file is left intact; the set of collages is not a single transaction.
+
 ## License
 
 `compose.py` and the owner-authored documentation are licensed under GNU GPL
