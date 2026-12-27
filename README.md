@@ -8,6 +8,10 @@ before decoding or canvas allocation, respectively.
 
 Camera EXIF orientation is applied before scaling and aligning photo heights.
 
+The optional `logo.png` is subject to the same source pixel limit as a
+photo. It is fitted inside the collage without clipping, even for very tall
+marks or small canvases.
+
 ## License
 
 `compose.py` and the owner-authored documentation are licensed under GNU GPL
